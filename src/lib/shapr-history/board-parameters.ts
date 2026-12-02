@@ -1,6 +1,7 @@
 import type { BoardEdits } from "../board-edits"
 import type { BoardSnapshot } from "../placement-types"
-import type { FeatureRow } from "./model"
+import { placementOf, type FeatureRow } from "./model"
+import { holeFields } from "./replay"
 import { field } from "./markup"
 import {
   bounds,
@@ -10,17 +11,18 @@ import {
 } from "../board-outline"
 
 export function boardParameters(row: FeatureRow, edits: BoardEdits) {
-  const board = row.after.board ?? edits.original,
-    previous = row.before.board ?? edits.original
-  const mounts = Object.keys(board.holes).filter((id) =>
-    (["x", "y", "drill", "outer"] as const).some(
-      (key) => board.holes[id][key] !== previous.holes[id][key],
-    ),
+  const board = placementOf(row).board ?? edits.original,
+    before = row.before.board ?? edits.original,
+    after = row.after.board ?? edits.original,
+    targets = row.boardTargets
+  const mounts = Object.keys(board.holes).filter(
+    (id) =>
+      Boolean(targets?.holes?.[id]?.length) ||
+      holeFields.some((key) => after.holes[id][key] !== before.holes[id][key]),
   )
-  const reshaped = !sameOutline(
-    board.outline,
-    transformOutline(previous.outline, previous, board),
-  )
+  const reshaped =
+    Boolean(targets?.waypoints?.length) ||
+    !sameOutline(after.outline, transformOutline(before.outline, before, after))
   const vertices = reshaped
     ? edits.waypoints
         .map((group, index) => ({
@@ -28,16 +30,20 @@ export function boardParameters(row: FeatureRow, edits: BoardEdits) {
           index,
           point: board.outline[group[0]],
         }))
-        .filter(({ group }) =>
-          group.some(
-            (i) =>
-              previous.outline[i].x !== board.outline[i].x ||
-              previous.outline[i].y !== board.outline[i].y,
-          ),
+        .filter(
+          ({ group, index }) =>
+            targets?.waypoints?.includes(index) ||
+            group.some(
+              (i) =>
+                before.outline[i].x !== after.outline[i].x ||
+                before.outline[i].y !== after.outline[i].y,
+            ),
         )
     : []
+  const hasOutline =
+    Boolean(targets?.outline) || !sameOutline(before.outline, after.outline)
   const inputs = []
-  if (!mounts.length || !sameOutline(previous.outline, board.outline)) {
+  if (!mounts.length || hasOutline) {
     inputs.push(
       field("width", "Board width (mm)", board.width, "number"),
       field("height", "Board height (mm)", board.height, "number"),

@@ -5,9 +5,16 @@ import {
   isPlacementNumber,
   normalizePose,
 } from "../placement-transform"
+import { sameOutline, transformOutline } from "../board-outline"
 import type { PlacementModel, PlacementSnapshot } from "../placement-model"
-import type { BoardSnapshot, Pose } from "../placement-types"
-import { replayFeature, type Feature } from "./replay"
+import type { BoardSnapshot, MountingHole, Pose } from "../placement-types"
+import {
+  holeFields,
+  replayFeature,
+  type BoardTargets,
+  type Feature,
+  type HoleField,
+} from "./replay"
 
 export type GroupPose = Omit<Pose, "side"> & { side: Pose["side"] | "mixed" }
 export interface HistoryDocument {
@@ -356,11 +363,74 @@ export class ShaprHistory {
     )
   }
   editBoard(id: number, board: BoardSnapshot) {
+    const row = this.evaluate().rows.find((step) => step.id === id)
+    if (row?.kind !== "Board") return false
+    const edits = this.model.boardEdits,
+      base = edits.original
+    const next = edits.normalize(board)
+    const current = placementOf(row).board ?? base
+    const previousAfter = row.after.board ?? base
+    const outlineChanged = !sameOutline(current.outline, next.outline)
+    const holes: Record<string, MountingHole> = { ...previousAfter.holes }
+    const holeTargets: Record<string, HoleField[]> = {
+      ...row.boardTargets?.holes,
+    }
+    let edited = outlineChanged
+    for (const [ref, hole] of Object.entries(next.holes)) {
+      const old = current.holes[ref]
+      const changed = holeFields.filter((key) => old[key] !== hole[key])
+      if (!changed.length) continue
+      const updated = { ...holes[ref] }
+      for (const key of changed) updated[key] = hole[key]
+      if (updated.outer < updated.drill) {
+        updated.drill = hole.drill
+        updated.outer = hole.outer
+        for (const key of ["drill", "outer"] as const)
+          if (!changed.includes(key)) changed.push(key)
+      }
+      holes[ref] = updated
+      holeTargets[ref] = [...new Set([...(holeTargets[ref] ?? []), ...changed])]
+      edited = true
+    }
+    if (!edited) return false
+    const shape = outlineChanged ? next : previousAfter
+    const normalized = edits.normalize({ ...shape, holes })
+    const boardTargets: BoardTargets = { ...row.boardTargets }
+    if (outlineChanged) {
+      boardTargets.outline = true
+      if (
+        !sameOutline(
+          next.outline,
+          transformOutline(current.outline, current, next),
+        )
+      ) {
+        const indices = edits.waypoints
+          .map((group, index) =>
+            group.some(
+              (i) =>
+                current.outline[i].x !== next.outline[i].x ||
+                current.outline[i].y !== next.outline[i].y,
+            )
+              ? index
+              : -1,
+          )
+          .filter((index) => index >= 0)
+        if (indices.length)
+          boardTargets.waypoints = [
+            ...new Set([...(boardTargets.waypoints ?? []), ...indices]),
+          ]
+      }
+    }
+    if (Object.keys(holeTargets).length) boardTargets.holes = holeTargets
     return this.update(
       [id],
       (step) => ({
         ...step,
-        after: { ...step.after, board: this.model.boardEdits.normalize(board) },
+        after: {
+          ...step.after,
+          board: normalized === base ? undefined : normalized,
+        },
+        boardTargets,
       }),
       "parameter edit",
     )

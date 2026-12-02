@@ -11,12 +11,22 @@ import {
   samePose,
 } from "../placement-transform"
 
+export const holeFields = ["x", "y", "drill", "outer"] as const
+export type HoleField = (typeof holeFields)[number]
+
+export interface BoardTargets {
+  outline?: boolean
+  waypoints?: number[]
+  holes?: Record<string, HoleField[]>
+}
+
 export interface Feature extends Omit<HistoryStep, "index"> {
   id: number
   before: PlacementSnapshot
   after: PlacementSnapshot
   absoluteFields?: readonly (keyof Pose)[]
   targets?: Record<string, (keyof Pose)[]>
+  boardTargets?: BoardTargets
   path: number[]
   suppressed: boolean
   poseOperation: boolean
@@ -27,14 +37,20 @@ function replayBoard(
   before: BoardSnapshot,
   after: BoardSnapshot,
   current: BoardSnapshot,
+  targets?: BoardTargets,
 ) {
   if (before === current) return after
-  const shape = sameOutline(before.outline, after.outline) ? current : after
+  const shape =
+    Boolean(targets?.outline) || !sameOutline(before.outline, after.outline)
+      ? after
+      : current
   const holes: Record<string, MountingHole> = { ...current.holes }
   for (const [id, hole] of Object.entries(after.holes)) {
     const next = { ...holes[id] }
-    for (const field of ["x", "y", "drill", "outer"] as const) {
-      if (before.holes[id][field] !== hole[field]) next[field] = hole[field]
+    const explicit = new Set<HoleField>(targets?.holes?.[id] ?? [])
+    for (const field of holeFields) {
+      if (explicit.has(field) || before.holes[id][field] !== hole[field])
+        next[field] = hole[field]
     }
     holes[id] = next
   }
@@ -130,13 +146,14 @@ export function replayFeature(
     }
   if (before.lastMovedGroup !== after.lastMovedGroup)
     result = { ...result, lastMovedGroup: after.lastMovedGroup }
-  if (before.board !== after.board) {
+  if (before.board !== after.board || step.boardTargets) {
     const base = model.boardEdits.original
     const board = replayBoard(
       model.boardEdits,
       before.board ?? base,
       after.board ?? base,
       current.board ?? base,
+      step.boardTargets,
     )
     result = { ...result, board: board === base ? undefined : board }
   }
