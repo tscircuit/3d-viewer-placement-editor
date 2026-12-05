@@ -560,7 +560,7 @@ export class NativePlacementInteractions {
     if (!this.cursorPoint || this.gesture) return false
     const id = this.hit(this.cursorPoint)
     if (!id) return false
-    this.model.select(this.callbacks.expandSelection?.([id]) ?? [id])
+    this.model.select(this.callbacks.expandSelection?.([id]) ?? [id], [id])
     return true
   }
   private projectedStart(point: Point, z: number): PointerLocation {
@@ -838,8 +838,12 @@ export class NativePlacementInteractions {
         : null
   }
   private selectMemberGroup(id: string) {
-    if (this.model.selected.includes(id)) return
-    this.model.select(this.callbacks.expandSelection?.([id]) ?? [id])
+    if (this.model.selected.includes(id)) {
+      if (!this.model.directlySelected.has(id))
+        this.model.select(this.model.selected, [id])
+      return
+    }
+    this.model.select(this.callbacks.expandSelection?.([id]) ?? [id], [id])
   }
   private beginPickup(
     id: string,
@@ -851,11 +855,15 @@ export class NativePlacementInteractions {
   ) {
     if (!id) return false
     this.cancelGesture()
-    this.model.select(
-      group.includes(id)
-        ? group
-        : (this.callbacks.expandSelection?.([id]) ?? [id]),
-    )
+    if (group.includes(id)) {
+      this.model.select(
+        group,
+        this.model.selected.includes(id) && group.length > 1
+          ? this.model.directlySelected
+          : [id],
+      )
+    } else
+      this.model.select(this.callbacks.expandSelection?.([id]) ?? [id], [id])
     this.canvas.focus({ preventScroll: true })
     this.native.stopCameraMotion?.()
     if (!this.model.begin()) return false
@@ -1407,10 +1415,8 @@ export class NativePlacementInteractions {
     this.canvas.focus({ preventScroll: true })
     const id = axis || ring ? null : directId,
       old = [...this.model.selected]
-    if (id && !old.includes(id))
-      this.model.select(
-        p.add ? [...old, id] : (this.callbacks.expandSelection?.([id]) ?? [id]),
-      )
+    if (id && !p.add) this.selectMemberGroup(id)
+    else if (id && !old.includes(id)) this.model.setMemberSelected(id, true)
     // MouseEvent.detail carries the OS click count. Allow the compatibility
     // mousedown so a held double-click can isolate a member before it drags.
     if (repeatTarget && !p.touch) e.stopImmediatePropagation()
@@ -1617,14 +1623,15 @@ export class NativePlacementInteractions {
     this.pending = null
     if (this.canvas.hasPointerCapture(g.pointer))
       this.canvas.releasePointerCapture(g.pointer)
-    if (g.moved) this.model.select(g.previewIds)
+    if (g.moved)
+      this.model.select(
+        g.previewIds,
+        g.add
+          ? [...this.model.directlySelected, ...g.candidateIds]
+          : g.candidateIds,
+      )
     else if (hit) {
-      if (g.add)
-        this.model.select(
-          original.includes(hit)
-            ? original.filter((id) => id !== hit)
-            : [...original, hit],
-        )
+      if (g.add) this.model.setMemberSelected(hit, !original.includes(hit))
       else this.selectMemberGroup(hit)
       this.rememberTap(hit, p)
     } else if (!g.add && !hit) this.model.select([])
@@ -1724,7 +1731,7 @@ export class NativePlacementInteractions {
         const tapped = g.directId || g.id
         this.rememberTap(tapped, p)
         if (g.id && g.add && g.old.includes(g.id))
-          this.model.select(g.old.filter((id) => id !== g.id))
+          this.model.setMemberSelected(g.id, false)
         else if (tapped && !g.add) this.selectMemberGroup(tapped)
       }
     }

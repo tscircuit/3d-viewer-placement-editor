@@ -1,3 +1,4 @@
+import { DIRECT_SELECTION_COLOR } from "./placement-colors"
 import { scaleHandles, type ScaleHandle } from "./board-outline"
 import { pointSegmentDistanceSquared } from "./board-boundary"
 import type { BoardBounds, Point } from "./placement-types"
@@ -39,9 +40,13 @@ export class OutlineOverlay {
       class: "board-outline-overlay",
       "aria-hidden": "true",
     })
+    this.svg.style.setProperty("--selection-color", DIRECT_SELECTION_COLOR)
     this.frame = appendSvg(this.svg, "polygon", { class: "board-scale-frame" })
     this.halo = appendSvg(this.svg, "polygon", { class: "board-contour-halo" })
-    this.contour = appendSvg(this.svg, "polygon", { class: "board-contour" })
+    this.contour = appendSvg(this.svg, "polygon", {
+      class: "board-contour",
+      stroke: DIRECT_SELECTION_COLOR,
+    })
     this.vertices = groups.map((group, i) => ({
       kind: "vertex",
       x: 0,

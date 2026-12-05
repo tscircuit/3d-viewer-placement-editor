@@ -1,3 +1,4 @@
+import { createSelectionOutline, type SelectionRole } from "./selection-outline"
 import type { Box3 } from "three"
 import type { BoardSide } from "../types"
 import type { NativeViewer } from "./native-viewer"
@@ -9,7 +10,6 @@ import {
   type MoveHandle,
 } from "./move-gizmo"
 import {
-  PLACEMENT_WARNING_COLOR,
   ROTATION_OPACITY,
   PartHighlights,
   type CourtyardContacts,
@@ -53,6 +53,7 @@ export class PlacementOverlay {
   private readonly overlay: HTMLCanvasElement
   private readonly ctx: CanvasRenderingContext2D
   private readonly highlights: PartHighlights
+  private readonly outline: ReturnType<typeof createSelectionOutline>
   readonly selectedFaces = new Map<string, HitFace>()
   readonly originalFaces = new Map<string, HitFace & { z: number }>()
   moveGizmo: ReturnType<typeof makeMoveGizmo> = null
@@ -86,13 +87,16 @@ export class PlacementOverlay {
     this.overlay = canvas
     this.ctx = context
     this.highlights = new PartHighlights(native.roots)
+    this.outline = createSelectionOutline(native.roots, native.addOverlay)
   }
 
   clearHighlights() {
+    this.outline.update(new Map())
     this.highlights.update(new Map())
   }
 
   dispose() {
+    this.outline.dispose()
     this.highlights.dispose()
     this.overlay.remove()
   }
@@ -158,48 +162,6 @@ export class PlacementOverlay {
   private polygon(part: PlacementPart, pose: Pose, z: number) {
     return this.projectPolygon(footprintCorners(part, pose), z)
   }
-  private drawGroupBounds(
-    ids: readonly string[],
-    polygons: readonly Point3[][],
-  ) {
-    let left = Infinity,
-      right = -Infinity,
-      top = Infinity,
-      bottom = -Infinity
-    const include = ({ x, y, z }: Point3) => {
-      if (!(z >= -1 && z <= 1)) return
-      left = Math.min(left, x)
-      right = Math.max(right, x)
-      top = Math.min(top, y)
-      bottom = Math.max(bottom, y)
-    }
-    for (const polygon of polygons) for (const point of polygon) include(point)
-    // The group frame also encloses tall bodies projecting beyond their
-    // board-plane keepouts when viewed at an angle.
-    for (const id of ids) {
-      const box = this.boxes.get(id)
-      if (!box || box.isEmpty()) continue
-      const { min, max } = box
-      for (const x of [min.x, max.x])
-        for (const y of [min.y, max.y])
-          for (const z of [min.z, max.z])
-            include(this.projection.project(x, y, z))
-    }
-    if (left > right || top > bottom) return
-    const ctx = this.ctx,
-      pad = 7
-    const x = left - pad,
-      y = top - pad,
-      width = right - left + 2 * pad,
-      height = bottom - top + 2 * pad
-    ctx.save()
-    ctx.setLineDash([0.8, 3.2])
-    ctx.lineCap = "round"
-    ctx.lineWidth = 1.5
-    ctx.strokeStyle = "#bd8437"
-    ctx.strokeRect(x, y, width, height)
-    ctx.restore()
-  }
   private drawFixedObstruction(id: string, side: BoardSide) {
     const ctx = this.ctx,
       z = (side === "top" ? 1 : -1) * (this.half + 0.04)
@@ -220,27 +182,6 @@ export class PlacementOverlay {
   }
   private projectPolygon(points: readonly Point[], z: number) {
     return points.map((p) => this.projection.project(p.x, p.y, z))
-  }
-  private drawKeepoutOutlines(
-    polygons: readonly Point[][],
-    color: string,
-    dotted = true,
-  ) {
-    if (!polygons.length) return
-    const ctx = this.ctx
-    ctx.save()
-    ctx.beginPath()
-    for (const polygon of polygons) this.tracePolygon(polygon)
-    ctx.lineCap = "round"
-    ctx.lineJoin = "round"
-    ctx.setLineDash(dotted ? [0.1, 5.5] : [])
-    ctx.lineWidth = dotted ? 4 : 2.7
-    ctx.strokeStyle = "rgba(44,34,23,.85)"
-    ctx.stroke()
-    ctx.lineWidth = dotted ? 2.5 : 1.65
-    ctx.strokeStyle = color
-    ctx.stroke()
-    ctx.restore()
   }
   private drawPlacementClearance(
     side: BoardSide,
@@ -285,10 +226,21 @@ export class PlacementOverlay {
     const outlines = [...(drag.clearance?.shapes ?? [])].filter(
       (shape) => !selectedIds.has(shape.id),
     )
-    this.drawKeepoutOutlines(
-      outlines.map((shape) => this.projectPolygon(shape.points, z)),
-      "#ffdf91",
-    )
+    if (!outlines.length) return
+    for (const id of selectedIds) {
+      for (const shape of this.geometry.courtyards(id, poses[id])) {
+        if (shape.side === side)
+          this.line(
+            this.projectPolygon(shape.points, z),
+            "#ffdf91",
+            1.5,
+            [],
+            true,
+          )
+      }
+    }
+    for (const shape of outlines)
+      this.line(this.projectPolygon(shape.points, z), "#ffdf91", 1.5, [], true)
   }
   private drawRotationSweep(
     center: Point,
@@ -442,6 +394,9 @@ export class PlacementOverlay {
       changed = this.model.isolatedIds
         ? this.model.changedIds.filter((id) => this.model.isVisible(id))
         : this.model.changedIds
+    const visible = displayed.filter(
+      (id) => poses[id].side === side && this.model.isVisible(id),
+    )
     const styles = new Map<string, HighlightKind>()
     const rotating = new Set(
       motion?.ids ?? (rotation ? this.model.selected : []),
@@ -463,6 +418,24 @@ export class PlacementOverlay {
       if (this.model.isVisible(id))
         styles.set(id, rotating.has(id) ? "off-board-rotation" : "obstruction")
     }
+    const selection = new Map<string, SelectionRole>()
+    if (
+      this.model.boardEdits.editing &&
+      this.model.boardEdits.target === "board"
+    ) {
+      // Board children only receive outlines. They never enter the transform selection.
+      for (const { id } of this.model.parts)
+        if (this.model.isVisible(id) && !styles.has(id))
+          selection.set(id, "child")
+    } else {
+      const direct = marquee
+        ? new Set([...this.model.directlySelected, ...marquee.candidateIds])
+        : this.model.directlySelected
+      for (const id of visible)
+        if (!styles.has(id))
+          selection.set(id, direct.has(id) ? "direct" : "child")
+    }
+    this.outline.update(selection)
     const recover = motion ? Math.max(0, (motion.progress - 0.6) / 0.4) : 0
     this.highlights.update(
       styles,
@@ -491,7 +464,6 @@ export class PlacementOverlay {
       ctx.strokeRect(x, y, width, height)
       ctx.setLineDash([])
     }
-    const visible = displayed.filter((id) => poses[id].side === side)
     const z = (side === "top" ? 1 : -1) * (this.half + 0.04)
     if (!marquee)
       this.drawPlacementClearance(
@@ -501,20 +473,6 @@ export class PlacementOverlay {
         contacts,
         motion ? null : (move ?? rotation),
       )
-    const inside: Point3[][] = []
-    const outside: Point3[][] = []
-    for (const id of visible) {
-      const outlines = this.edgeWarnings.has(id) ? outside : inside
-      for (const shape of this.geometry.courtyards(id, poses[id])) {
-        if (shape.side === side)
-          outlines.push(this.projectPolygon(shape.points, z))
-      }
-    }
-    const multiple = visible.length > 1
-    this.drawKeepoutOutlines(inside, "#ffbc55", !multiple)
-    this.drawKeepoutOutlines(outside, PLACEMENT_WARNING_COLOR, !multiple)
-    if (!marquee && multiple)
-      this.drawGroupBounds(visible, [...inside, ...outside])
     if (settings.showGuides && !marquee) {
       const guideIds = displayed.length ? displayed : this.contacts.movers
       const source: Point[] = []

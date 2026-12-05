@@ -175,7 +175,7 @@ export class PartHighlights {
     const existing = styles.get(kind)
     if (existing) return existing
     const material = original.clone()
-    if (kind !== "obstruction") {
+    if (kind === "rotation" || kind === "off-board-rotation") {
       material.transparent = true
       material.depthWrite = false
       material.forceSinglePass = true

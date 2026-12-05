@@ -1,0 +1,2 @@
+export const DIRECT_SELECTION_COLOR = "#ff9633"
+export const CHILD_SELECTION_COLOR = "#4278c3"

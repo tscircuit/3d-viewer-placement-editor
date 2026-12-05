@@ -197,6 +197,7 @@ export async function createNativeViewer(
     string,
     {
       mesh: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>
+      material: THREE.MeshStandardMaterial
       original: THREE.Matrix4
       detach: () => void
     }
@@ -247,7 +248,12 @@ export async function createNativeViewer(
       mesh.updateMatrix()
       mesh.matrixAutoUpdate = false
       const detach = addOverlay(mesh)
-      fallbacks.set(part.id, { mesh, original: mesh.matrix.clone(), detach })
+      fallbacks.set(part.id, {
+        mesh,
+        material,
+        original: mesh.matrix.clone(),
+        detach,
+      })
       objects.push(mesh)
     }
     roots.set(part.id, objects)
@@ -261,7 +267,7 @@ export async function createNativeViewer(
     if (!fallback) return
     fallback.detach()
     fallback.mesh.geometry.dispose()
-    fallback.mesh.material.dispose()
+    fallback.material.dispose()
     fallbacks.delete(id)
   }
 

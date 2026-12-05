@@ -396,7 +396,9 @@ export function mountPlacementViewer(
     gestures?.cancelGesture()
     finishNudge()
     if (!model.editGroup(action)) return
-    if (action === "group") model.select(groups.expand(model.selected))
+    if (action === "group")
+      model.select(groups.expand(model.selected), model.directlySelected)
+    else model.select(model.selected)
     toast(
       action === "group"
         ? "Selection grouped."
@@ -644,6 +646,7 @@ export function mountPlacementViewer(
       selectAll: selectSide,
       frameSelection: () => gestures?.frameSelection(),
       selectNone() {
+        boardEdits.exit()
         gestures?.cancelGesture()
         model.select([])
       },
@@ -705,7 +708,7 @@ export function mountPlacementViewer(
           },
           isolate(ids) {
             model.isolatedIds = ids?.length ? new Set(ids) : null
-            model.select(model.selected)
+            model.select(model.selected, model.directlySelected)
             updateIsolation()
           },
         })

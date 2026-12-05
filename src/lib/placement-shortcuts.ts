@@ -209,8 +209,10 @@ export function installPlacementShortcuts(options: ShortcutOptions) {
         options.startBox()
         return true
       case "a":
-        if (event.shiftKey) model.select([])
-        else options.selectSide()
+        if (event.shiftKey) {
+          boardEdits.exit()
+          model.select([])
+        } else options.selectSide()
         return true
       case "m":
       case "p":

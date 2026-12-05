@@ -80,6 +80,7 @@ export class PlacementModel {
   readonly authoredLocks: string[]
   private current: PlacementSnapshot
   private selection: string[] = []
+  private direct = new Set<string>()
   private past: PlacementSnapshot[] = []
   private future: PlacementSnapshot[] = []
 
@@ -116,6 +117,18 @@ export class PlacementModel {
 
   get selected(): readonly string[] {
     return this.selection
+  }
+
+  get directlySelected(): ReadonlySet<string> {
+    if (this.direct.size === this.selection.length) return this.direct
+    // Group membership can disappear on undo and return on redo without a new pick.
+    const recent = new Set(this.lastMovedGroup)
+    return new Set(
+      this.selection.filter(
+        (id) =>
+          this.direct.has(id) || (!this.groups.contains(id) && !recent.has(id)),
+      ),
+    )
   }
 
   label(id: string) {
@@ -177,18 +190,34 @@ export class PlacementModel {
     ].filter((id) => this.isVisible(id))
   }
 
-  select(ids: readonly string[]) {
+  select(ids: readonly string[], directIds: Iterable<string> = ids) {
     const next = [...new Set(ids)].filter(
       (id) => this.partById.has(id) && this.isVisible(id),
     )
+    const requested = new Set(directIds)
+    const direct = new Set(next.filter((id) => requested.has(id)))
+    const sameSelection =
+      next.length === this.selection.length &&
+      next.every((id, i) => this.selection[i] === id)
     if (
-      next.length === this.selected.length &&
-      next.every((id, i) => id === this.selected[i])
+      sameSelection &&
+      direct.size === this.direct.size &&
+      [...direct].every((id) => this.direct.has(id))
     )
       return
-    this.commit()
+    if (!sameSelection) this.commit()
     this.selection = next
+    this.direct = direct
     this.onChange("selection")
+  }
+
+  setMemberSelected(id: string, included: boolean) {
+    if (included) this.select([...this.selected, id], [...this.direct, id])
+    else
+      this.select(
+        this.selected.filter((member) => member !== id),
+        this.direct,
+      )
   }
 
   setLocked(ids: readonly string[], locked: boolean) {
@@ -479,6 +508,7 @@ export class PlacementModel {
     this.begin([])
     this.current = { poses: this.original }
     this.selection = []
+    this.direct.clear()
     this.restoreControls()
     if (!this.commit()) this.onChange("selection")
   }

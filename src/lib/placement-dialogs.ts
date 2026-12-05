@@ -116,7 +116,7 @@ function renderPartPicker(
       )
       picker.onchange = () => {
         if (picker.value !== "") {
-          model.select(saved[Number(picker.value)])
+          model.select(saved[Number(picker.value)], [])
           filter()
         }
       }
@@ -182,13 +182,8 @@ function renderPartPicker(
     if (!(e.target instanceof HTMLInputElement)) return
     const id = e.target.dataset.part
     if (!id) return
-    model.select(
-      e.target.checked
-        ? name === "findMove"
-          ? [id]
-          : [...model.selected, id]
-        : model.selected.filter((p) => p !== id),
-    )
+    if (name === "findMove" && e.target.checked) model.select([id])
+    else model.setMemberSelected(id, e.target.checked)
     filter()
   }
   $("#clear-selection").onclick = () => {

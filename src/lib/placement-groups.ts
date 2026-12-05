@@ -12,6 +12,10 @@ export class PlacementGroups {
     return this.rows.map((row) => [...row])
   }
 
+  contains(ref: string) {
+    return this.byRef.has(ref)
+  }
+
   membersOf(ref: string) {
     return [...(this.byRef.get(ref) ?? [])]
   }
