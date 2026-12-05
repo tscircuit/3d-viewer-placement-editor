@@ -1,0 +1,1 @@
+export const PLACEMENT_SELECTION_COLOR = "#4278c3"

@@ -1,4 +1,5 @@
 import { Color, Mesh, type Material, type Object3D } from "three"
+import { PLACEMENT_SELECTION_COLOR } from "./placement-colors"
 import type { CourtyardContact, PlacementGeometry } from "./placement-geometry"
 import { samePose } from "./placement-transform"
 import type { Pose, PoseMap } from "./placement-types"
@@ -15,7 +16,11 @@ interface ContactSnapshot {
 }
 
 export const PLACEMENT_WARNING_COLOR = "#ee3549"
-export type HighlightKind = "rotation" | "obstruction" | "off-board-rotation"
+export type HighlightKind =
+  | "selection"
+  | "rotation"
+  | "obstruction"
+  | "off-board-rotation"
 
 // Moving an existing placement as a rigid group preserves the relation between
 // the two footprints, including when both are flipped to the other face.
@@ -175,14 +180,22 @@ export class PartHighlights {
     const existing = styles.get(kind)
     if (existing) return existing
     const material = original.clone()
-    if (kind !== "obstruction") {
+    if (kind === "rotation" || kind === "off-board-rotation") {
       material.transparent = true
       material.depthWrite = false
       material.forceSinglePass = true
       material.opacity = original.opacity * this.rotationOpacity
       this.rotationMaterials.set(material, original.opacity)
     }
-    if (kind !== "rotation") {
+    if (kind === "selection") {
+      const blue = new Color(PLACEMENT_SELECTION_COLOR)
+      if ("color" in material && material.color instanceof Color)
+        material.color.lerp(blue, 0.76)
+      if ("emissive" in material && material.emissive instanceof Color) {
+        material.emissive.copy(blue)
+        if ("emissiveIntensity" in material) material.emissiveIntensity = 0.65
+      }
+    } else if (kind !== "rotation") {
       const color = new Color(PLACEMENT_WARNING_COLOR)
       if ("color" in material && material.color instanceof Color)
         material.color.lerp(color, 0.97)
