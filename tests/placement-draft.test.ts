@@ -170,3 +170,24 @@ test("direct picks and saved-group members keep distinct roles without staging p
   model.select([])
   expect(model.directlySelected.size).toBe(0)
 })
+
+test("beginStep refuses locked components even when a batch gesture is already active", () => {
+  const { model } = session()
+  const [unlocked, locked] = model.parts.map((part) => part.id)
+  const lockedBefore = model.poses[locked]
+  let blockedCalls = 0
+  model.onBlocked = () => {
+    blockedCalls += 1
+  }
+  model.setLocked([locked], true)
+
+  expect(model.beginStep([unlocked])).toBe(true)
+  model.translate(2, 0)
+  expect(model.beginStep([locked])).toBe(false)
+  expect(blockedCalls).toBe(1)
+  model.translate(5, 0)
+  model.commit()
+
+  expect(model.poses[locked]).toEqual(lockedBefore)
+  expect(model.poses[unlocked].x).toBe(model.original[unlocked].x + 5)
+})

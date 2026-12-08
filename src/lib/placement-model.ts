@@ -300,6 +300,7 @@ export class PlacementModel {
 
   // A batch can advance to another component while preserving its undo snapshot.
   beginStep(ids: readonly string[]) {
+    if (!this.canTransform(ids)) return false
     const gesture = this.begin(ids)
     if (!gesture) return false
     gesture.base = this.poses
