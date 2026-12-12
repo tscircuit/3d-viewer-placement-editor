@@ -54,7 +54,7 @@
     "@types/three": "^0.165.0",
     "@vitejs/plugin-react": "^4.7.0",
     "calculate-elbow": "^0.0.12",
-    "circuit-json": "0.0.564",
+    "circuit-json": "0.0.569",
     "circuit-json-to-gltf": "^0.0.169",
     "esbuild": "^0.25.12",
     "manifold-3d": "3.5.1",
