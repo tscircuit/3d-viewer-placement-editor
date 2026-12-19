@@ -13,12 +13,19 @@ interface Courtyard {
 }
 
 interface CourtyardInput {
-  type: "pcb_courtyard_rect" | "pcb_courtyard_outline"
+  type:
+    | "pcb_courtyard_rect"
+    | "pcb_courtyard_outline"
+    | "pcb_courtyard_polygon"
+    | "pcb_courtyard_circle"
+    | "pcb_courtyard_pill"
   center?: Point
   width?: number
   height?: number
+  radius?: number
   ccw_rotation?: number
   outline?: Point[]
+  points?: Point[]
 }
 
 interface PadInput extends Partial<Point> {
@@ -135,17 +142,72 @@ function bounds(points: readonly Point[]) {
   }
   return { left, right, top, bottom }
 }
+function sampleCircle(center: Point, radius: number, segments = 32): Point[] {
+  return Array.from({ length: segments }, (_, i) => {
+    const angle = (i * 2 * Math.PI) / segments
+    return {
+      x: center.x + Math.cos(angle) * radius,
+      y: center.y + Math.sin(angle) * radius,
+    }
+  })
+}
+
+function samplePill(
+  center: Point,
+  width: number,
+  height: number,
+  radius: number,
+  arcSegments = 8,
+): Point[] {
+  const halfW = width / 2,
+    halfH = height / 2,
+    r = Math.min(radius, halfW, halfH)
+  if (r <= epsilon) {
+    return [
+      { x: center.x - halfW, y: center.y - halfH },
+      { x: center.x + halfW, y: center.y - halfH },
+      { x: center.x + halfW, y: center.y + halfH },
+      { x: center.x - halfW, y: center.y + halfH },
+    ]
+  }
+  const corners = [
+    { cx: center.x + halfW - r, cy: center.y + halfH - r, start: 0 },
+    { cx: center.x - halfW + r, cy: center.y + halfH - r, start: Math.PI / 2 },
+    { cx: center.x - halfW + r, cy: center.y - halfH + r, start: Math.PI },
+    {
+      cx: center.x + halfW - r,
+      cy: center.y - halfH + r,
+      start: (3 * Math.PI) / 2,
+    },
+  ]
+  const points: Point[] = []
+  for (const { cx, cy, start } of corners) {
+    for (let i = 0; i <= arcSegments; i++) {
+      const angle = start + (i * Math.PI) / (2 * arcSegments)
+      points.push({
+        x: cx + Math.cos(angle) * r,
+        y: cy + Math.sin(angle) * r,
+      })
+    }
+  }
+  return points
+}
+
 function courtyardShape(
   element: CourtyardInput,
 ): Omit<Courtyard, "side"> | null {
-  let points = element.outline
+  let points =
+    element.type === "pcb_courtyard_polygon" ? element.points : element.outline
+  let convex = false
   if (element.type === "pcb_courtyard_rect") {
     const { center, width, height } = element
     if (
       !isPoint(center) ||
       width == null ||
+      !Number.isFinite(width) ||
       width <= 0 ||
       height == null ||
+      !Number.isFinite(height) ||
       height <= 0
     )
       return null
@@ -165,6 +227,35 @@ function courtyardShape(
         y: center.y + x * s + y * c,
       }
     })
+    convex = true
+  } else if (element.type === "pcb_courtyard_circle") {
+    const { center, radius } = element
+    if (
+      !isPoint(center) ||
+      radius == null ||
+      !Number.isFinite(radius) ||
+      radius <= 0
+    )
+      return null
+    points = sampleCircle(center, radius)
+    convex = true
+  } else if (element.type === "pcb_courtyard_pill") {
+    const { center, width, height, radius } = element
+    if (
+      !isPoint(center) ||
+      width == null ||
+      !Number.isFinite(width) ||
+      width <= 0 ||
+      height == null ||
+      !Number.isFinite(height) ||
+      height <= 0 ||
+      radius == null ||
+      !Number.isFinite(radius) ||
+      radius < 0
+    )
+      return null
+    points = samplePill(center, width, height, radius)
+    convex = true
   }
   if (!points?.length || !points.every(isPoint)) return null
   const clean: Point[] = []
@@ -177,15 +268,14 @@ function courtyardShape(
   if (last && Math.hypot(clean[0].x - last.x, clean[0].y - last.y) < epsilon)
     clean.pop()
   if (clean.length < 3) return null
-  // Rectangles can be clipped in one piece. Partition concave outlines so their
-  // empty corners never contribute to the shared area.
-  const indices =
-    element.type === "pcb_courtyard_rect"
-      ? [clean.map((_, i) => i)]
-      : ShapeUtils.triangulateShape(
-          clean.map((p) => new Vector2(p.x, p.y)),
-          [],
-        )
+  // Convex primitives can be clipped in one piece. Partition arbitrary outlines
+  // and polygons so concave notches never contribute to the shared area.
+  const indices = convex
+    ? [clean.map((_, i) => i)]
+    : ShapeUtils.triangulateShape(
+        clean.map((p) => new Vector2(p.x, p.y)),
+        [],
+      )
   return indices.length ? { points: clean, indices } : null
 }
 
@@ -376,7 +466,13 @@ export function createPlacementGeometry(
   for (const e of circuit) {
     if (!("pcb_component_id" in e) || !e.pcb_component_id) continue
     let record = byPcb.get(e.pcb_component_id)
-    if (e.type === "pcb_courtyard_rect" || e.type === "pcb_courtyard_outline") {
+    if (
+      e.type === "pcb_courtyard_rect" ||
+      e.type === "pcb_courtyard_outline" ||
+      e.type === "pcb_courtyard_polygon" ||
+      e.type === "pcb_courtyard_circle" ||
+      e.type === "pcb_courtyard_pill"
+    ) {
       const shape = courtyardShape(e)
       if (!shape) continue
       if (!record) {
