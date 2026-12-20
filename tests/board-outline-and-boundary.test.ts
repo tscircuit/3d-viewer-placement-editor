@@ -29,6 +29,10 @@ describe("board-outline edge cases", () => {
       { x: 0, y: 10 },
     ]
     const result = controlOutline({
+      type: "pcb_board",
+      pcb_board_id: "board_1",
+      num_layers: 2,
+      material: "fr4",
       width: 10,
       height: 10,
       thickness: 1.6,
@@ -45,6 +49,10 @@ describe("board-outline edge cases", () => {
 
   test("controlOutline does not pop the sole vertex when all outline points are coincident", () => {
     const result = controlOutline({
+      type: "pcb_board",
+      pcb_board_id: "board_2",
+      num_layers: 2,
+      material: "fr4",
       width: 10,
       height: 10,
       thickness: 1.6,
