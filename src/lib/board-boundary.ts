@@ -41,7 +41,9 @@ function prepare(board: BoardBoundary) {
       width == null ||
       height == null ||
       !Number.isFinite(width) ||
-      !Number.isFinite(height)
+      !Number.isFinite(height) ||
+      width <= 0 ||
+      height <= 0
     )
       return null
     const { x = 0, y = 0 } = board.center || {}

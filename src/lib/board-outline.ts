@@ -12,6 +12,13 @@ export const sameOutline = (a: readonly Point[], b: readonly Point[]) =>
   a === b || (a.length === b.length && a.every((p, i) => samePoint(p, b[i])))
 
 export function bounds(points: readonly Point[]): BoardBounds {
+  if (points.length === 0) {
+    return {
+      width: 0,
+      height: 0,
+      center: { x: 0, y: 0 },
+    }
+  }
   let left = Infinity,
     right = -Infinity,
     bottom = Infinity,
@@ -44,10 +51,16 @@ export function controlOutline(board: PlacementBoardDefinition) {
           { x: c.x + w, y: c.y + h },
           { x: c.x - w, y: c.y + h },
         ]
-  const unique = source.filter(
-    (p, i) => !i || distance(p, source[i - 1]) > 0.0001,
+  const unique: Point[] = []
+  for (const p of source) {
+    const last = unique.at(-1)
+    if (!last || distance(p, last) > 0.0001) unique.push(p)
+  }
+  if (
+    unique.length > 1 &&
+    distance(unique[0], unique[unique.length - 1]) < 0.0001
   )
-  if (distance(unique[0], unique[unique.length - 1]) < 0.0001) unique.pop()
+    unique.pop()
   const span = Math.max(board.width, board.height),
     points: Point[] = []
   for (let i = 0; i < unique.length; i++) {
@@ -87,8 +100,8 @@ export function transformOutline(
     Math.abs(from.height - to.height) < EPS
   )
     return points
-  const sx = to.width / from.width,
-    sy = to.height / from.height
+  const sx = from.width > EPS ? to.width / from.width : 1,
+    sy = from.height > EPS ? to.height / from.height : 1
   return points.map((p) => ({
     x: to.center.x + (p.x - from.center.x) * sx,
     y: to.center.y + (p.y - from.center.y) * sy,
@@ -121,7 +134,7 @@ export function dragBounds(
     min = 0.01
   let width = x ? Math.max(min, from.width + x * dx) : from.width
   let height = y ? Math.max(min, from.height + y * dy) : from.height
-  if (proportional) {
+  if (proportional && from.width > 0 && from.height > 0) {
     const sx = width / from.width,
       sy = height / from.height
     const ratio = !y || (x && Math.abs(sx - 1) >= Math.abs(sy - 1)) ? sx : sy
